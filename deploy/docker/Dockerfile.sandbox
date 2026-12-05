@@ -65,6 +65,15 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && 
 
 WORKDIR /app
 
+# This image executes untrusted (LLM-generated) code, so never run it as root:
+# a container escape or kernel bug is far less dangerous from an unprivileged
+# UID. Callers run it read-only with a tmpfs /tmp, so no writable paths are lost.
+RUN groupadd --system --gid 10001 sandbox && \
+    useradd --system --uid 10001 --gid sandbox \
+        --create-home --home-dir /home/sandbox sandbox
+ENV HOME=/home/sandbox
+USER sandbox
+
 LABEL openjarvis-sandbox=true
 
 ENTRYPOINT ["python", "-m", "openjarvis.sandbox.entrypoint"]

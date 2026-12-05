@@ -91,7 +91,7 @@ function saveConversations(store: ConversationStore): void {
   localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
 }
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'light' | 'dark' | 'system' | 'jarvis';
 
 interface Settings {
   theme: ThemeMode;
@@ -106,15 +106,23 @@ interface Settings {
   temperature: number;
   maxTokens: number;
   speechEnabled: boolean;
+  // Send dictation automatically and reopen the mic after each reply.
+  voiceConversation: boolean;
+  // Language spoken to the mic (ISO 639-1, e.g. 'en'); '' = auto-detect.
+  speechLanguage: string;
+  // Say "Jarvis, stop" to interrupt a reply that is being read aloud.
+  voiceStopCommand: boolean;
   voiceOutputEnabled: boolean;
   voiceAutoplay: boolean;
   // IANA time zone for dates in answers; '' = this device's zone.
   timeZone: string;
 }
 
+const JARVIS_THEME_MIGRATION_KEY = 'openjarvis-jarvis-theme-applied';
+
 function loadSettings(): Settings {
   const defaults: Settings = {
-    theme: 'system',
+    theme: 'jarvis',
     apiUrl: '',
     apiKey: '',
     fontSize: 'default',
@@ -123,6 +131,12 @@ function loadSettings(): Settings {
     temperature: 0.7,
     maxTokens: 4096,
     speechEnabled: false,
+    // On by default: dictation that still needed a Send click surprised users.
+    voiceConversation: true,
+    // English by default: auto-detection misreads short or accented English
+    // clips as other languages (for example Hindi).
+    speechLanguage: 'en',
+    voiceStopCommand: true,
     voiceOutputEnabled: false,
     voiceAutoplay: false,
     timeZone: '',
@@ -130,7 +144,15 @@ function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const saved = { ...defaults, ...JSON.parse(raw) } as Settings;
+    // Switch existing installs to the new Jarvis look once; after that the
+    // user's own theme choice sticks.
+    if (!localStorage.getItem(JARVIS_THEME_MIGRATION_KEY)) {
+      localStorage.setItem(JARVIS_THEME_MIGRATION_KEY, '1');
+      saved.theme = 'jarvis';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
+    }
+    return saved;
   } catch {
     return defaults;
   }

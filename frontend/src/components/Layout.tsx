@@ -3,6 +3,7 @@ import { Outlet, useNavigate } from 'react-router';
 import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
+import { WaveGrid } from './WaveGrid';
 import { useAppStore } from '../lib/store';
 import { checkHealth } from '../lib/api';
 
@@ -27,6 +28,7 @@ export function Layout() {
   return (
     <div className="flex flex-col h-full w-full overflow-hidden relative" style={{ paddingTop: '3px' }}>
       <div className="hud-backdrop" aria-hidden="true" />
+      <WaveGrid />
       <SystemPulse apiReachable={apiReachable} />
       <ApprovalBell />
 
@@ -55,7 +57,7 @@ export function Layout() {
         </div>
       )}
 
-      <div className="flex flex-1 min-h-0 relative z-10">
+      <div className="jarvis-shell flex flex-1 min-h-0 relative z-10">
         <Sidebar />
         {sidebarOpen && (
           <div

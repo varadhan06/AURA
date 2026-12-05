@@ -123,6 +123,13 @@ voice = [
     "sounddevice>=0.5",  # play_wav / record_until_silence in speech/voice_io.py
     "numpy>=1.24",
 ]
+# Hands-free "Hey Jarvis" activation (`jarvis listen`). LiveKit WakeWord's code
+# and model weights are Apache-2.0; it needs only numpy + onnxruntime.
+wake = [
+    "livekit-wakeword>=2.1.4,<3",
+    "sounddevice>=0.5",
+    "numpy>=1.24",
+]
 openhands = ["openhands-sdk>=1.0; python_version >= '3.12'"]
 # Apple Foundation Models (on-device AFM 3). Needs an Apple Silicon Mac on
 # macOS 26+ with Apple Intelligence enabled. The SDK compiles Swift bindings

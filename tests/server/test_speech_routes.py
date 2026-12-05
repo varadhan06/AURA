@@ -417,3 +417,31 @@ def test_voice_id_not_reused_across_backends(mock_tts_backend):
 
     # Backend is mock_tts, not the configured kokoro, so bm_george must not leak.
     assert mock_tts_backend.synthesize.call_args.kwargs["voice_id"] != "bm_george"
+
+
+def test_transcribe_uses_form_language(client, mock_speech_backend):
+    client.post(
+        "/v1/speech/transcribe",
+        files={"file": ("test.wav", b"fake audio data", "audio/wav")},
+        data={"language": "en"},
+    )
+    assert mock_speech_backend.transcribe.call_args.kwargs["language"] == "en"
+
+
+def test_transcribe_falls_back_to_config_language(app_with_speech, mock_speech_backend):
+    app_with_speech.state.config = SimpleNamespace(
+        speech=SimpleNamespace(language="en")
+    )
+    TestClient(app_with_speech).post(
+        "/v1/speech/transcribe",
+        files={"file": ("test.wav", b"fake audio data", "audio/wav")},
+    )
+    assert mock_speech_backend.transcribe.call_args.kwargs["language"] == "en"
+
+
+def test_transcribe_auto_detects_without_language(client, mock_speech_backend):
+    client.post(
+        "/v1/speech/transcribe",
+        files={"file": ("test.wav", b"fake audio data", "audio/wav")},
+    )
+    assert mock_speech_backend.transcribe.call_args.kwargs["language"] is None

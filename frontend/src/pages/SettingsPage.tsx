@@ -9,6 +9,7 @@ import {
   Sun,
   Moon,
   Monitor,
+  Hexagon,
   Download,
   Upload,
   Trash2,
@@ -284,6 +285,7 @@ const themeOptions: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
   { value: 'dark', label: 'Dark', icon: Moon },
   { value: 'system', label: 'System', icon: Monitor },
+  { value: 'jarvis', label: 'Jarvis', icon: Hexagon },
 ];
 
 export function SettingsPage() {
@@ -819,6 +821,80 @@ export function SettingsPage() {
                   className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform bg-white"
                   style={{
                     transform: settings.speechEnabled ? 'translateX(20px)' : 'translateX(0)',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                />
+              </button>
+            </SettingRow>
+            <SettingRow
+              label="Spoken language"
+              description="The language you speak to the mic. Auto-detect can mistake English for another language."
+            >
+              <select
+                aria-label="Spoken language"
+                value={settings.speechLanguage}
+                onChange={(e) => { updateSettings({ speechLanguage: e.target.value }); showSaved(); }}
+                className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer"
+                style={{
+                  background: 'var(--color-bg-secondary)',
+                  color: 'var(--color-text)',
+                  border: '1px solid var(--color-border)',
+                }}
+              >
+                <option value="en">English</option>
+                <option value="hi">Hindi</option>
+                <option value="es">Spanish</option>
+                <option value="fr">French</option>
+                <option value="de">German</option>
+                <option value="it">Italian</option>
+                <option value="pt">Portuguese</option>
+                <option value="ja">Japanese</option>
+                <option value="ko">Korean</option>
+                <option value="zh">Chinese</option>
+                <option value="">Auto-detect</option>
+              </select>
+            </SettingRow>
+            <SettingRow
+              label="Hands-free conversation"
+              description="Click the mic once: what you say is sent automatically and the mic reopens after each reply. Ends after 8 seconds of silence or when you click the mic."
+            >
+              <button
+                onClick={() => { updateSettings({ voiceConversation: !settings.voiceConversation }); showSaved(); }}
+                disabled={!settings.speechEnabled}
+                className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
+                style={{
+                  background: settings.voiceConversation && settings.speechEnabled ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
+                  opacity: settings.speechEnabled ? 1 : 0.4,
+                  cursor: settings.speechEnabled ? 'pointer' : 'default',
+                }}
+              >
+                <span
+                  className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform bg-white"
+                  style={{
+                    transform: settings.voiceConversation && settings.speechEnabled ? 'translateX(20px)' : 'translateX(0)',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+                  }}
+                />
+              </button>
+            </SettingRow>
+            <SettingRow
+              label={'Say "Jarvis, stop"'}
+              description="Listen while a reply is read aloud, and stop it when you say “Jarvis, stop”. Works best with headphones."
+            >
+              <button
+                onClick={() => { updateSettings({ voiceStopCommand: !settings.voiceStopCommand }); showSaved(); }}
+                disabled={!settings.speechEnabled}
+                className="relative w-11 h-6 rounded-full transition-colors cursor-pointer"
+                style={{
+                  background: settings.voiceStopCommand && settings.speechEnabled ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
+                  opacity: settings.speechEnabled ? 1 : 0.4,
+                  cursor: settings.speechEnabled ? 'pointer' : 'default',
+                }}
+              >
+                <span
+                  className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full transition-transform bg-white"
+                  style={{
+                    transform: settings.voiceStopCommand && settings.speechEnabled ? 'translateX(20px)' : 'translateX(0)',
                     boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                   }}
                 />

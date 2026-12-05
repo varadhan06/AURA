@@ -311,7 +311,7 @@ class GitCommitTool(BaseTool):
                     success=False,
                 )
             add_result = _run_git(
-                ["git", "add"] + file_list,
+                ["git", "add", "--"] + file_list,
                 cwd=repo_path,
             )
             if not add_result.success:
@@ -376,6 +376,17 @@ class GitLogTool(BaseTool):
         repo_path = params.get("repo_path", ".")
         count = params.get("count", 10)
         oneline = params.get("oneline", True)
+
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            return ToolResult(
+                tool_name="git_log",
+                content=f"Invalid count: {count!r}",
+                success=False,
+            )
+        if count < 1:
+            count = 1
 
         try:
             _rust = get_rust_module()

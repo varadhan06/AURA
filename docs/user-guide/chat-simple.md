@@ -152,6 +152,86 @@ Ctrl+C interrupts playback and discards queued speech. A backend request already
 in progress may finish after the interrupt; the session waits for it before
 starting another synthesis request.
 
+## Hands-free mode ("Hey Jarvis")
+
+`jarvis listen` (the same as `jarvis chat --wake`) keeps the microphone open
+and waits for the wake phrase. You don't press anything:
+
+1. Say **"Hey Jarvis"**, then your question, in one go or with a short pause.
+   A chime confirms that Jarvis is listening.
+2. Recording stops by itself when you finish talking.
+3. Jarvis speaks the reply. Say "Hey Jarvis" during the reply to interrupt it
+   and ask something else.
+
+Install the speech, voice and wake extras first. The first run downloads the
+wake-word model (about 7 MB) and checks its SHA-256 before using it.
+
+```bash
+uv sync --extra speech --extra voice --extra wake
+jarvis listen
+```
+
+How it works:
+
+- **Wake word:** [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword)'s
+  `hey_jarvis` model scores the audio every 80 ms on your machine. Its code and
+  model weights are Apache-2.0.
+- **Double check:** the audio from just before the detection is kept, so the
+  transcript includes the wake phrase. If it doesn't contain "Hey Jarvis",
+  the turn is dropped. This rejects sound-alikes such as "Hey Travis", which
+  the wake-word model alone can confuse.
+- **End of speech:** the Silero voice-activity model bundled with
+  faster-whisper ends the recording after about one second of silence.
+
+| Option | Default | Use |
+|---|---|---|
+| `--threshold` | `0.5` | Raise it (for example `0.7`) if Jarvis wakes up when nobody called it. |
+| `--wake-model PATH` | bundled | Use your own LiveKit WakeWord `.onnx` model. |
+| `-m`, `-e`, `-a` | config | Model, engine and agent, as for `jarvis chat`. |
+
+!!! tip "Use headphones for barge-in"
+    Without headphones the microphone also hears Jarvis's own voice. Barge-in
+    therefore needs a more confident detection (at least `0.8`) than idle
+    listening does, and only the wake phrase interrupts, not any speech.
+
+Audio is processed locally. Nothing leaves your machine except what you
+configure, such as a cloud speech-to-text backend.
+
+In the browser and desktop app, the microphone button stops recording by
+itself about 1.5 seconds after you stop talking. You can still click it to stop
+early.
+
+In the app, **Settings → Speech → Hands-free conversation** is on by default.
+Turn on **Speak replies automatically** too to hear the answers. Click the mic
+once. From then on, what you say is sent without pressing Send, and the mic
+reopens after each reply has been spoken. The conversation ends after 8 seconds
+of silence, when you click the mic between turns, or when you stop a reply that
+is still being generated. Turn the setting off to review dictation in the text
+box before sending it.
+
+While a reply is being read aloud, a **Stop reading** button appears next to
+the mic (or press **Esc**). In a hands-free conversation the mic then reopens
+right away, so you can interrupt Jarvis and ask something else.
+
+You can also say **"Jarvis, stop"** (or "stop", "wait") while a reply is being
+read. When your voice is clearly louder than the reply coming out of the
+speakers, playback pauses at once and the app records what you say. If it hears
+words of your own, the reply stops. If it was only a cough, noise or the reply's
+echo, reading continues. Speech-to-text cannot pick a short command out of a
+reply that is still playing, which is why playback pauses first. Turn it off
+under **Settings → Speech → Say "Jarvis, stop"**. It works best with headphones.
+
+**Settings → Speech → Spoken language** is English by default. Whisper's
+auto-detection can mistake short or accented English for another language and
+write the transcript in that script (for example Hindi). Choose your language
+there, or pick **Auto-detect**. Clients that send no language use
+`[speech] language` from `~/.openjarvis/config.toml`:
+
+```toml
+[speech]
+language = "en"   # "" = auto-detect
+```
+
 ## Troubleshooting
 
 **"No running engine found"** -- Make sure Ollama is running. Start it with `ollama serve` or open the Ollama desktop app.

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Paperclip, Search, VolumeX } from 'lucide-react';
 import { toast } from 'sonner';
+import { useNavigate } from 'react-router';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
 import { fetchSavings } from '../../lib/api';
@@ -12,7 +13,12 @@ import {
   resolveChatEngine,
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
+import { useVoiceStop } from '../../hooks/useVoiceStop';
 import { useSpeech } from '../../hooks/useSpeech';
+import { useMicStore } from '../../lib/robotMood';
+import { PREFILL_EVENT, type PrefillDetail } from './Hero';
+import { useTtsStore } from '../../lib/tts';
+import { handsFreeNextStep, SPEECH_START_GRACE_MS } from '../../lib/handsFree';
 import type {
   ChatMessage,
   MessageTelemetry,
@@ -80,9 +86,53 @@ function useResearchCorpusSync(enabled: boolean): {
   return state;
 }
 
+const MAX_ATTACH_BYTES = 200 * 1024;
+
 export function InputArea() {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Attach a text file by pasting its contents into the message.
+  const handleAttach = async (inputEl: HTMLInputElement) => {
+    const file = inputEl.files?.[0];
+    inputEl.value = '';
+    if (!file) return;
+    if (file.size > MAX_ATTACH_BYTES) {
+      toast.error('Text files up to 200 KB can be attached');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (text.slice(0, 4000).includes('\u0000')) {
+        toast.error('Only text files (code, Markdown, CSV, JSON, …) can be attached');
+        return;
+      }
+      const lang = file.name.includes('.') ? file.name.split('.').pop() : '';
+      setInput((prev) => `${prev ? prev + '\n\n' : ''}Attached file ${file.name}:\n\`\`\`${lang}\n${text}\n\`\`\`\n`);
+      textareaRef.current?.focus();
+    } catch {
+      toast.error('Could not read that file');
+    }
+  };
+
+  // Quick actions on the home screen fill in the message box.
+  useEffect(() => {
+    const onPrefill = (e: Event) => {
+      const { text } = (e as CustomEvent<PrefillDetail>).detail;
+      if (text) setInput(text);
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    };
+    window.addEventListener(PREFILL_EVENT, onPrefill);
+    return () => window.removeEventListener(PREFILL_EVENT, onPrefill);
+  }, []);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -104,13 +154,132 @@ export function InputArea() {
   const corpusSync = useResearchCorpusSync(deepResearch);
   const isCurrentChatStreaming = streamState.isStreaming && streamState.conversationId === activeId;
 
+  const voiceConversation = useAppStore((s) => s.settings.voiceConversation);
+  const voiceOutputEnabled = useAppStore((s) => s.settings.voiceOutputEnabled);
+  const voiceAutoplay = useAppStore((s) => s.settings.voiceAutoplay);
+  const ttsState = useTtsStore((s) => s.state);
+  const ttsAvailable = useTtsStore((s) => s.available);
+
+  // Hands-free conversation: runs from the first mic click until silence or
+  // another click ends it. Refs, because the speech callbacks fire outside the
+  // render that created them.
+  const [handsFree, setHandsFree] = useState(false);
+  const handsFreeRef = useRef(false);
+  const awaitingReplyRef = useRef(false);
+  const sawSpeechRef = useRef(false);
+  const sendMessageRef = useRef<(spoken: string) => void>(() => {});
+
+  const endHandsFree = useCallback((notice?: string) => {
+    if (!handsFreeRef.current) return;
+    handsFreeRef.current = false;
+    awaitingReplyRef.current = false;
+    sawSpeechRef.current = false;
+    setHandsFree(false);
+    if (notice) toast(notice);
+  }, []);
+
+  const appendTranscript = useCallback((text: string) => {
+    if (text) {
+      setInput((prev) => (prev ? prev + ' ' + text : text));
+    }
+  }, []);
+
+  // A finished dictation: send it in a hands-free conversation, otherwise put
+  // it in the text box for the user to review.
+  const handleTranscript = useCallback(
+    (text: string) => {
+      if (!handsFreeRef.current) {
+        appendTranscript(text);
+        return;
+      }
+      const spoken = text.trim();
+      if (!spoken) {
+        endHandsFree('Hands-free conversation ended — nothing was heard.');
+        return;
+      }
+      if (!useAppStore.getState().selectedModel) {
+        appendTranscript(spoken);
+        endHandsFree();
+        toast.error('Pick a model first (⌘K)');
+        return;
+      }
+      awaitingReplyRef.current = true;
+      sawSpeechRef.current = false;
+      sendMessageRef.current(spoken);
+    },
+    [appendTranscript, endHandsFree],
+  );
+
+  const handleNoSpeech = useCallback(() => {
+    if (handsFreeRef.current) endHandsFree('Hands-free conversation ended.');
+    else toast.error('No speech detected — click the mic and try again', { duration: 8000 });
+  }, [endHandsFree]);
+
   const {
     state: speechState,
     error: speechError,
     available: speechAvailable,
     startRecording,
     stopRecording,
-  } = useSpeech();
+  } = useSpeech({ onAutoStop: handleTranscript, onNoSpeech: handleNoSpeech });
+
+  // Share the mic state with the robot face.
+  useEffect(() => {
+    useMicStore.getState().setState(speechState);
+  }, [speechState]);
+
+  // Reopen the mic once the reply has been generated and, if autoplay is on,
+  // read aloud -- never while it is still speaking, or it records itself.
+  useEffect(() => {
+    if (!handsFreeRef.current || !awaitingReplyRef.current) return;
+    if (ttsState !== 'idle') sawSpeechRef.current = true;
+    const step = handsFreeNextStep({
+      isStreaming: streamState.isStreaming,
+      expectSpeech: voiceOutputEnabled && voiceAutoplay && ttsAvailable !== false,
+      ttsState,
+      sawSpeech: sawSpeechRef.current,
+    });
+    if (step === 'wait') return;
+    const listen = () => {
+      if (!handsFreeRef.current || !awaitingReplyRef.current) return;
+      awaitingReplyRef.current = false;
+      sawSpeechRef.current = false;
+      void startRecording();
+    };
+    // A short pause keeps the tail of the spoken reply out of the recording.
+    const timer = window.setTimeout(listen, step === 'listen' ? 400 : SPEECH_START_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, [streamState.isStreaming, ttsState, ttsAvailable, voiceOutputEnabled, voiceAutoplay, startRecording]);
+
+  // A visible way to stop a reply being read aloud (also Esc). In a hands-free
+  // conversation the mic then reopens, like interrupting a person.
+  const ttsBusy = ttsState !== 'idle';
+  const stopSpeaking = useCallback(() => {
+    useTtsStore.getState().stop();
+  }, []);
+  const voiceStopCommand = useAppStore((s) => s.settings.voiceStopCommand);
+  const speechLanguage = useAppStore((s) => s.settings.speechLanguage);
+  const speakingId = useTtsStore((s) => s.speakingId);
+  const spokenText = speakingId ? messages.find((m) => m.id === speakingId)?.content ?? '' : '';
+  useVoiceStop({
+    active: ttsState === 'speaking' && speechEnabled && voiceStopCommand,
+    spokenText: typeof spokenText === 'string' ? spokenText : '',
+    language: speechLanguage,
+    onStop: stopSpeaking,
+  });
+  useEffect(() => {
+    if (!ttsBusy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopSpeaking();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ttsBusy, stopSpeaking]);
+
+  // Turning the setting off ends a running conversation.
+  useEffect(() => {
+    if (!voiceConversation || !speechEnabled) endHandsFree();
+  }, [voiceConversation, speechEnabled, endHandsFree]);
 
   // Abort in-flight stream when the user switches models mid-generation.
   // This prevents errors from trying to continue a stream with a stale model.
@@ -144,17 +313,25 @@ export function InputArea() {
   const handleMicClick = useCallback(async () => {
     if (speechState === 'recording') {
       try {
-        const text = await stopRecording();
-        if (text) {
-          setInput((prev) => (prev ? prev + ' ' + text : text));
-        }
+        handleTranscript(await stopRecording());
       } catch {
         // Error is captured in useSpeech
       }
-    } else {
-      await startRecording();
+      return;
     }
-  }, [speechState, startRecording, stopRecording]);
+    if (handsFreeRef.current) {
+      // Clicking between turns (e.g. while the reply is read aloud) ends it.
+      useTtsStore.getState().stop();
+      endHandsFree('Hands-free conversation ended.');
+      return;
+    }
+    if (voiceConversation) {
+      handsFreeRef.current = true;
+      setHandsFree(true);
+      toast('Hands-free on — just talk. I’ll listen again after each reply; stay quiet to stop.');
+    }
+    await startRecording();
+  }, [speechState, startRecording, stopRecording, handleTranscript, endHandsFree, voiceConversation]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -170,10 +347,16 @@ export function InputArea() {
       timerRef.current = null;
     }
     resetStream();
-  }, [resetStream]);
+    // Stopping a reply means "stop", not "listen to me again".
+    endHandsFree();
+  }, [resetStream, endHandsFree]);
 
-  const sendMessage = useCallback(async () => {
-    const content = input.trim();
+  // `spoken` is a hands-free transcript; it is sent along with anything typed.
+  // Event arguments from onClick are ignored.
+  const sendMessage = useCallback(async (spoken?: unknown) => {
+    const typed = input.trim();
+    const content =
+      typeof spoken === 'string' ? [typed, spoken.trim()].filter(Boolean).join(' ') : typed;
     if (!content || streamState.isStreaming) return;
     if (!selectedModel) {
       toast.error('Pick a model first (⌘K)');
@@ -182,10 +365,14 @@ export function InputArea() {
 
     setInput('');
 
+    // From the Control Center a question starts a fresh chat and opens the
+    // chat view; inside a chat it continues the thread.
+    const onControlCenter = window.location.pathname === '/';
     let convId = activeId;
-    if (!convId) {
+    if (!convId || (onControlCenter && useAppStore.getState().messages.length > 0)) {
       convId = createConversation(selectedModel);
     }
+    if (onControlCenter) navigateRef.current('/chat');
 
     const userMsg: ChatMessage = {
       id: generateId(),
@@ -545,6 +732,9 @@ export function InputArea() {
     temperature,
     maxTokens,
   ]);
+  sendMessageRef.current = (spoken: string) => {
+    void sendMessage(spoken);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -587,20 +777,31 @@ export function InputArea() {
           </div>
         )}
       </div>
-      <div
-        className="flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow"
-        style={{
-          background: 'var(--color-input-bg)',
-          border: '1px solid var(--color-input-border)',
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
+      <div className="jarvis-composer flex items-center gap-2 rounded-2xl px-4 py-3 transition-shadow">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={streamState.isStreaming}
+          className="p-2 rounded-xl shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-default"
+          style={{ color: 'var(--color-text-secondary)' }}
+          title="Attach a text file"
+          aria-label="Attach a text file"
+        >
+          <Paperclip size={18} />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          hidden
+          accept=".txt,.md,.markdown,.csv,.json,.yaml,.yml,.toml,.xml,.html,.css,.js,.ts,.tsx,.jsx,.py,.rs,.go,.java,.c,.h,.cpp,.sh,.sql,.log,text/*"
+          onChange={(e) => void handleAttach(e.target)}
+        />
         <textarea
           ref={textareaRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Message OpenJarvis...' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? 'Message Jarvis...' : 'Pick a model first (⌘K)...'}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
@@ -617,11 +818,23 @@ export function InputArea() {
           </button>
         ) : (
           <div className="flex items-center gap-1">
+            {ttsBusy && (
+              <button
+                onClick={stopSpeaking}
+                className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer"
+                style={{ background: 'var(--color-error)', color: 'var(--color-on-accent)' }}
+                title="Stop reading (Esc)"
+                aria-label="Stop reading the reply aloud"
+              >
+                <VolumeX size={16} />
+              </button>
+            )}
             <MicButton
               state={speechState}
               onClick={handleMicClick}
               disabled={micDisabled}
               reason={micReason}
+              handsFree={handsFree}
             />
             <button
               onClick={sendMessage}

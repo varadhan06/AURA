@@ -255,9 +255,26 @@ def record_voice(
         return None
 
 
-def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
-    """Synthesize and play text, reusing a healthy backend for the session."""
-    from openjarvis.speech.voice_io import play_wav
+def speak(
+    text: str,
+    console: Any,
+    session: VoiceSession | None = None,
+    *,
+    interrupt: threading.Event | None = None,
+) -> None:
+    """Synthesize and play text, reusing a healthy backend for the session.
+
+    When ``interrupt`` is set during playback (barge-in), the current sentence
+    stops and the rest of the reply is discarded.
+    """
+    from openjarvis.speech.voice_io import play_wav as _play_wav
+
+    if interrupt is None:
+        play_wav = _play_wav
+    else:
+
+        def play_wav(audio: bytes, sample_rate: int = 24000) -> None:
+            _play_wav(audio, sample_rate=sample_rate, interrupt=interrupt)
 
     active_session = session or VoiceSession()
 
@@ -285,7 +302,14 @@ def speak(text: str, console: Any, session: VoiceSession | None = None) -> None:
             active_session.discard_tts_backend()
             continue
         _play_pipelined(
-            backend, first, chunks[1:], synth_kwargs, console, play_wav, active_session
+            backend,
+            first,
+            chunks[1:],
+            synth_kwargs,
+            console,
+            play_wav,
+            active_session,
+            interrupt=interrupt,
         )
         return
 
@@ -317,6 +341,8 @@ def _play_pipelined(
     console: Any,
     play_wav: Any,
     session: VoiceSession,
+    *,
+    interrupt: threading.Event | None = None,
 ) -> None:
     """Play ``first`` while prefetching at most one subsequent chunk.
 
@@ -325,6 +351,10 @@ def _play_pipelined(
     """
     results: queue.Queue[Any] = queue.Queue(maxsize=1)
     stop = threading.Event()
+
+    def interrupted() -> bool:
+        return interrupt is not None and interrupt.is_set()
+
     finished = threading.Event()
     slots = threading.Semaphore(1)
 
@@ -369,10 +399,16 @@ def _play_pipelined(
                     f"{_terminal_safe_text(result)}[/dim yellow]"
                 )
                 return
+            if interrupted():
+                return
             if result.audio:
                 play_wav(result.audio, sample_rate=result.sample_rate)
+            if interrupted():
+                return
             if remaining:
                 while True:
+                    if interrupted():
+                        return
                     try:
                         result = results.get(timeout=0.05)
                     except queue.Empty:

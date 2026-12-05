@@ -161,13 +161,16 @@ def start_slack_daemon(
             sys.executable,
             "-m",
             "openjarvis.channels.slack_daemon",
-            "--bot-token",
-            bot_token,
-            "--app-token",
-            app_token,
             "--model",
             model,
         ],
+        # Pass tokens via the environment, not argv, so they are not
+        # visible to other local users in the process list.
+        env={
+            **os.environ,
+            "OPENJARVIS_SLACK_BOT_TOKEN": bot_token,
+            "OPENJARVIS_SLACK_APP_TOKEN": app_token,
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -213,10 +216,16 @@ if __name__ == "__main__":
     )
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--bot-token", required=True)
-    parser.add_argument("--app-token", required=True)
+    parser.add_argument(
+        "--bot-token", default=os.environ.get("OPENJARVIS_SLACK_BOT_TOKEN")
+    )
+    parser.add_argument(
+        "--app-token", default=os.environ.get("OPENJARVIS_SLACK_APP_TOKEN")
+    )
     parser.add_argument("--model", default="qwen3.5:9b")
     args = parser.parse_args()
+    if not args.bot_token or not args.app_token:
+        parser.error("Slack bot and app tokens are required")
 
     run_slack_daemon(
         bot_token=args.bot_token,

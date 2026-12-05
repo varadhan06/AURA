@@ -117,6 +117,32 @@ def _read_input(prompt: str = "You> ") -> Optional[str]:
     default=False,
     help="Enable voice I/O: mic input with silence detection + TTS response playback.",
 )
+@click.option(
+    "--wake",
+    "wake_mode",
+    is_flag=True,
+    default=False,
+    help=(
+        "Hands-free voice: wait for 'Hey Jarvis', record until you stop "
+        "talking, speak the reply. Say 'Hey Jarvis' again to interrupt. "
+        "Implies --voice."
+    ),
+)
+@click.option(
+    "--wake-threshold",
+    "wake_threshold",
+    type=click.FloatRange(0.0, 1.0),
+    default=0.5,
+    show_default=True,
+    help="Wake-word confidence needed to activate. Raise it if it triggers too often.",
+)
+@click.option(
+    "--wake-model",
+    "wake_model",
+    type=click.Path(dir_okay=False),
+    default=None,
+    help="Custom LiveKit WakeWord .onnx model (default: the bundled 'Hey Jarvis').",
+)
 @runtime_cli_options
 def chat(
     engine_key: str | None,
@@ -127,6 +153,9 @@ def chat(
     system_prompt: str | None,
     persona_name: str | None,
     voice_mode: bool,
+    wake_mode: bool,
+    wake_threshold: float,
+    wake_model: str | None,
     num_ctx: int | None,
     num_gpu: int | None,
     skip_runtime_panel: bool,
@@ -150,6 +179,7 @@ def chat(
     read back via text-to-speech (kokoro local or OpenAI TTS).
     """
     console = Console(stderr=True)
+    voice_mode = voice_mode or wake_mode
 
     config = load_config()
     bus = EventBus(record_history=False)
@@ -348,13 +378,33 @@ def chat(
         # paying for it inside the first turn.
         voice_session.warm_up()
 
+    wake_session = None
+    if wake_mode:
+        assert voice_session is not None
+        from openjarvis.cli._wake_chat import WakeSession
+
+        wake_session = WakeSession(
+            voice_session, threshold=wake_threshold, model_path=wake_model
+        )
+        if not wake_session.start(console):
+            sys.exit(1)
+        context.call_on_close(wake_session.stop)
+
     # Print banner
-    voice_hint = (
-        "  [magenta]Voice mode ON[/magenta] — type normally, or press Enter "
-        "to speak; silence stops recording.\n"
-        if voice_mode
-        else ""
-    )
+    if wake_mode:
+        voice_hint = (
+            "  [magenta]Hands-free ON[/magenta] — say “Hey Jarvis”, then your "
+            "question; it stops when you finish. Say “Hey Jarvis” again to "
+            "interrupt a reply. Ctrl+C to quit.\n"
+            "  [dim]Tip: use headphones so Jarvis doesn't hear itself.[/dim]\n"
+        )
+    elif voice_mode:
+        voice_hint = (
+            "  [magenta]Voice mode ON[/magenta] — type normally, or press Enter "
+            "to speak; silence stops recording.\n"
+        )
+    else:
+        voice_hint = ""
     console.print(
         f"[green bold]OpenJarvis Chat[/green bold]\n"
         f"  Engine: [cyan]{_safe_rich_label(engine_name)}[/cyan]  "
@@ -421,7 +471,15 @@ def chat(
         for note in _notifications.diff(get_status()):
             console.print(f"[dim cyan]{note}[/dim cyan]")
 
-        if voice_mode:
+        if wake_session is not None:
+            result = wake_session.listen(console)
+            if result is VOICE_EXIT:
+                console.print("\n[dim]Goodbye![/dim]")
+                break
+            if result is None:
+                continue  # false trigger or nothing said; keep listening
+            user_input = result
+        elif voice_mode:
             assert voice_session is not None
             result = read_voice_input(console, voice_session)
             if result is VOICE_EXIT:
@@ -552,7 +610,9 @@ def chat(
             console.print()
             console.print(Markdown(content))
             console.print()
-            if voice_mode:
+            if wake_session is not None:
+                wake_session.speak(content, console)
+            elif voice_mode:
                 assert voice_session is not None
                 speak(content, console, voice_session)
 

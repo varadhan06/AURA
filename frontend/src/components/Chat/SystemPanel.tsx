@@ -8,12 +8,12 @@ import {
   Cloud,
   HardDrive,
   Hash,
-  X,
   Trophy,
   ExternalLink,
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase, authHeaders } from '../../lib/api';
+import { EngineCard, SystemCard, ServicesCard } from './StatusCards';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -36,7 +36,6 @@ const CLOUD_PRICING = [
 
 export function SystemPanel() {
   const savings = useAppStore((s) => s.savings);
-  const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const optInEnabled = useAppStore((s) => s.optInEnabled);
   const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const liveEnergy = useAppStore((s) => s.liveEnergy);
@@ -79,31 +78,17 @@ export function SystemPanel() {
     <div
       className="flex flex-col h-full overflow-y-auto"
       style={{
-        width: 280,
-        minWidth: 280,
-        background: 'var(--color-bg)',
+        width: 320,
+        minWidth: 320,
+        background: 'color-mix(in srgb, var(--color-bg) 80%, transparent)',
         borderLeft: '1px solid var(--color-border)',
       }}
     >
-      {/* Header */}
-      <div
-        className="flex items-center justify-between px-4 py-3 shrink-0"
-        style={{ borderBottom: '1px solid var(--color-border)' }}
-      >
-        <span className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--color-text-secondary)' }}>
-          System
-        </span>
-        <button
-          onClick={toggleSystemPanel}
-          className="p-1 rounded-md transition-colors cursor-pointer"
-          style={{ color: 'var(--color-text-tertiary)' }}
-          title="Close panel"
-        >
-          <X size={14} />
-        </button>
-      </div>
-
       <div className="flex flex-col gap-4 p-4">
+        <EngineCard />
+        <SystemCard />
+        <ServicesCard />
+
         {/* Session Stats */}
         <section>
           <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import threading
+import time
 import wave
 from pathlib import Path
 
@@ -114,11 +116,17 @@ def play_audio_file(path: str | Path) -> None:
         sd.stop()
 
 
-def play_wav(audio: bytes, sample_rate: int = 24000) -> None:
+def play_wav(
+    audio: bytes,
+    sample_rate: int = 24000,
+    *,
+    interrupt: threading.Event | None = None,
+) -> None:
     """Play raw WAV bytes through the default output device.
 
     If the bytes are a valid WAV file, sample rate is read from the header;
-    otherwise ``sample_rate`` is used as a fallback.
+    otherwise ``sample_rate`` is used as a fallback. When ``interrupt`` is
+    given, playback stops as soon as the event is set (barge-in).
     """
     try:
         import numpy as np
@@ -144,7 +152,34 @@ def play_wav(audio: bytes, sample_rate: int = 24000) -> None:
         sr = sample_rate
 
     sd.play(data, sr)
+    if interrupt is None:
+        sd.wait()
+        return
+    # sd.wait() cannot be woken early, so poll the stream and stop it
+    # ourselves when the listener hears the wake word mid-reply.
+    deadline = time.monotonic() + len(data) / float(sr) + 1.0
+    while time.monotonic() < deadline:
+        if interrupt.wait(0.03):
+            sd.stop()
+            return
+        stream = sd.get_stream()
+        if stream is None or not stream.active:
+            break
     sd.wait()
 
 
-__all__ = ["play_audio_file", "play_wav", "record_until_silence"]
+def play_chime(*, frequency: float = 880.0, seconds: float = 0.12) -> None:
+    """Play a short, non-blocking tone that signals "listening"."""
+    try:
+        import numpy as np
+        import sounddevice as sd
+    except ImportError:
+        return
+    sr = 24000
+    t = np.arange(int(sr * seconds)) / sr
+    fade = np.minimum(1.0, np.minimum(t, seconds - t) / 0.01)
+    tone = (0.25 * np.sin(2 * np.pi * frequency * t) * fade).astype("float32")
+    sd.play(tone, sr)
+
+
+__all__ = ["play_audio_file", "play_chime", "play_wav", "record_until_silence"]

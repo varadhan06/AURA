@@ -1012,6 +1012,12 @@ async def transcribe_speech(request: Request):
 
     audio_bytes = await audio_file.read()
     language = form.get("language")
+    if not isinstance(language, str) or not language.strip():
+        # Fall back to [speech] language in config.toml ("" = auto-detect).
+        config = getattr(request.app.state, "config", None)
+        speech_cfg = getattr(config, "speech", None)
+        language = getattr(speech_cfg, "language", "") or ""
+    language = language.strip()[:16]
     raw_hotwords = form.get("hotwords")
     if raw_hotwords is not None and not isinstance(raw_hotwords, str):
         raise HTTPException(status_code=400, detail="'hotwords' must be text")

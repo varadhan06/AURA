@@ -8,19 +8,21 @@ import App from './App';
 import { initApiBase } from './lib/api';
 import { initAnalytics } from './lib/analytics';
 import './index.css';
+import { installAudioUnlock } from './lib/audioContext';
+import { applyThemeClasses } from './lib/theme';
+
+// Let voice features start audio without a fresh click later on.
+installAudioUnlock();
 
 function applyTheme() {
   try {
     const raw = localStorage.getItem('openjarvis-settings');
     const settings = raw ? JSON.parse(raw) : {};
-    const theme = settings.theme || 'system';
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-      document.documentElement.classList.remove('light');
-    } else if (theme === 'light') {
-      document.documentElement.classList.add('light');
-      document.documentElement.classList.remove('dark');
-    }
+    // Same one-time switch to the Jarvis look as the settings store makes.
+    const theme = localStorage.getItem('openjarvis-jarvis-theme-applied')
+      ? settings.theme || 'system'
+      : 'jarvis';
+    applyThemeClasses(theme);
   } catch { /* use system default */ }
 }
 

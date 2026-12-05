@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+**Hands-free voice ("Hey Jarvis")**: `jarvis listen` (or `jarvis chat --wake`)
+waits for the wake phrase, records until you stop talking, and speaks the reply.
+Saying "Hey Jarvis" during a reply interrupts it. Wake-word detection uses
+LiveKit WakeWord's Apache-2.0 `hey_jarvis` model, which is downloaded on first
+use and verified against a pinned SHA-256. The transcript is checked for the
+wake phrase, so sound-alikes such as "Hey Travis" are ignored. End of speech is
+detected with the Silero VAD bundled with faster-whisper. Install with
+`uv sync --extra speech --extra voice --extra wake`. The browser and desktop
+microphone button now also stops recording by itself when you finish speaking,
+and a new **Hands-free conversation** setting (on by default) sends what you
+say automatically and reopens the mic after each spoken reply, so one click
+starts a whole conversation. A **Stop reading** button (or Esc) stops a reply
+being read aloud.
+
 **Apple Foundation Models (AFM 3)** — a new in-process `afm` engine drives
 Apple's `apple-fm-sdk` directly, with no HTTP hop and no second process whose
 CPU draw would land inside the same energy measurement window. Install with
@@ -65,7 +79,36 @@ stack with `mss`/`Pillow` fallbacks on other platforms. Adds the
 `JARVIS_NUM_CTX` environment variable to tune the Ollama context window
 (default `16384`).
 
+**Say "Jarvis, stop" in the app**: while a reply is read aloud, talking over it
+pauses playback at once; the app then transcribes what you said and stops the
+reply, or resumes it if it heard only noise or echo (Settings → Speech → Say
+"Jarvis, stop", on by default).
+
+**Robot face in the app**: an animated robot (glossy helmet, glowing eyes, ear
+rings and a chest core) on the Control Center, and
+above the input during a conversation, shows whether Jarvis is idle, listening,
+thinking or speaking. Motion is turned off for users who prefer reduced motion.
+
+**Jarvis look for the app**: a new default "Jarvis" theme (near-black with an
+orange accent) and a redesigned home screen: a HUD ring around the robot face,
+a waveform that follows listening and speaking, quick actions (Deep Research,
+Web Search, Open URL, File Analysis, Run Command, Automate Task), a status pill,
+and a glowing message box. The side panel gains Engine, System (CPU, memory and
+GPU gauges, memory and free disk) and Services cards. The live machine stats
+come from a new `GET /v1/system/stats` endpoint. Existing installs switch to the
+new theme once; pick another under Settings → Appearance. The sidebar now
+has Control Center (home), Chat, Agents, Tools, Models, Data, Logs and Settings;
+Tools and Models are new pages (every tool with its credential status; pull,
+pick and remove local models). The engine card shows model size and context
+window from the new `GET /v1/system/model` endpoint, and the message box has a
+paperclip to attach a text file.
+
 ### Fixed
+
+**Voice transcripts in the wrong language**: the app now sends a spoken
+language to speech-to-text (Settings → Speech → Spoken language, English by
+default) instead of relying on auto-detection, which wrote English speech in
+Hindi script. The server falls back to `[speech] language` from the config.
 
 **Apple Silicon energy was never measured, only modelled.**
 `telemetry/energy_apple.py` imported `AppleSiliconMonitor` from

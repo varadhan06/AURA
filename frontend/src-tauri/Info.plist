@@ -10,5 +10,10 @@
     <key>NSAllowsArbitraryLoadsInWebContent</key>
     <true/>
   </dict>
+  <!-- WKWebView only exposes navigator.mediaDevices when the app declares a
+       microphone usage string; without it voice dictation reports
+       "Microphone not supported in this browser". -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>OpenJarvis uses the microphone for voice dictation. Audio is transcribed locally.</string>
 </dict>
 </plist>

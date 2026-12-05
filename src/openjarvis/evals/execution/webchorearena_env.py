@@ -392,9 +392,16 @@ class WebChoreArenaTaskEnv:
         # Resolve dynamic URLs
         if target_url.startswith("func"):
             func_expr = target_url.split("func:")[1]
-            func_expr = func_expr.replace("__last_url__", self._page.url)
+            # Bind the page URL as a variable rather than splicing it into the
+            # expression source: the URL is page/agent-controlled and a quote
+            # in it would otherwise inject code into eval().
+            func_expr = re.sub(r"""(['"])__last_url__\1""", "__last_url__", func_expr)
             try:
-                target_url = eval(func_expr)  # noqa: S307
+                target_url = eval(  # noqa: S307
+                    func_expr,
+                    globals(),
+                    {"self": self, "__last_url__": self._page.url},
+                )
             except Exception as exc:
                 LOGGER.warning("Failed to eval URL func: %s", exc)
                 return 0.0

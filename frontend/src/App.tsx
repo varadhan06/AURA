@@ -2,6 +2,8 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { Routes, Route } from 'react-router';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
+import { ToolsPage } from './pages/ToolsPage';
+import { ModelsPage } from './pages/ModelsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { GetStartedPage } from './pages/GetStartedPage';
@@ -17,6 +19,7 @@ import { OptInModal } from './components/OptInModal';
 import { UpdateChecker } from './components/Desktop/UpdateChecker';
 import { track, hashId } from './lib/analytics';
 import { offerAnalyticsChoice } from './lib/analytics-invitation';
+import { applyThemeClasses } from './lib/theme';
 
 export default function App() {
   const [setupDone, setSetupDone] = useState(!isTauri());
@@ -50,10 +53,7 @@ export default function App() {
 
   // Apply theme class to <html>
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove('dark', 'light');
-    if (settings.theme === 'dark') root.classList.add('dark');
-    else if (settings.theme === 'light') root.classList.add('light');
+    applyThemeClasses(settings.theme);
   }, [settings.theme]);
 
   // Sync overlay conversations into the main app
@@ -194,6 +194,9 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<ChatPage />} />
+          <Route path="chat" element={<ChatPage />} />
+          <Route path="tools" element={<ToolsPage />} />
+          <Route path="models" element={<ModelsPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="get-started" element={<GetStartedPage />} />

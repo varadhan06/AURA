@@ -6,9 +6,11 @@ interface MicButtonProps {
   onClick: () => void;
   disabled?: boolean;
   reason?: 'not-enabled' | 'no-backend' | 'streaming';
+  /** A hands-free conversation is running (the mic reopens after replies). */
+  handsFree?: boolean;
 }
 
-export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) {
+export function MicButton({ state, onClick, disabled, reason, handsFree }: MicButtonProps) {
   const [showTooltip, setShowTooltip] = useState(false);
 
   const tooltipText =
@@ -22,7 +24,9 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
             ? 'Stop recording'
             : state === 'transcribing'
               ? 'Transcribing...'
-              : 'Voice input';
+              : handsFree
+                ? 'End hands-free conversation'
+                : 'Voice input';
 
   const isInactive = disabled || state === 'transcribing';
 
@@ -35,16 +39,18 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
       <button
         onClick={onClick}
         disabled={isInactive}
-        className="p-2 rounded-xl transition-all shrink-0"
+        className={`jarvis-mic p-2.5 rounded-full transition-all shrink-0 ${isInactive ? '' : 'is-ready'} ${state === 'recording' ? 'is-recording' : ''} ${handsFree ? 'is-handsfree' : ''}`}
         style={{
           background: state === 'recording'
             ? 'var(--color-error)'
-            : 'transparent',
+            : isInactive
+              ? 'transparent'
+              : 'var(--color-accent)',
           color: state === 'recording'
             ? 'white'
             : isInactive
               ? 'var(--color-text-tertiary)'
-              : 'var(--color-text-secondary)',
+              : 'var(--color-on-accent)',
           cursor: isInactive ? 'default' : 'pointer',
           opacity: isInactive ? 0.35 : 1,
           animation: state === 'recording' ? 'pulse 1.5s ease-in-out infinite' : 'none',
@@ -57,7 +63,7 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
             </circle>
           </svg>
         ) : (
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0V3z" />
             <path d="M3.5 6.5A.5.5 0 0 1 4 7v1a4 4 0 0 0 8 0V7a.5.5 0 0 1 1 0v1a5 5 0 0 1-4.5 4.975V15h3a.5.5 0 0 1 0 1h-7a.5.5 0 0 1 0-1h3v-2.025A5 5 0 0 1 3 8V7a.5.5 0 0 1 .5-.5z" />
           </svg>

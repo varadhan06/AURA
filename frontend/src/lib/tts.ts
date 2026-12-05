@@ -24,6 +24,10 @@ interface TtsStore {
   autoSpokenId: string | null;
   speak: (id: string, text: string) => Promise<void>;
   stop: () => void;
+  /** Pause playback while the user talks over it; true if it was playing. */
+  pausePlayback: () => boolean;
+  /** Continue after pausePlayback() when it was a false alarm. */
+  resumePlayback: () => void;
   ensureHealth: () => Promise<void>;
   markAutoSpoken: (id: string) => void;
 }
@@ -145,6 +149,16 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
         errorId: id,
       });
     }
+  },
+
+  pausePlayback: () => {
+    if (!audio || audio.paused || get().state !== 'speaking') return false;
+    audio.pause();
+    return true;
+  },
+
+  resumePlayback: () => {
+    if (audio && audio.paused && get().state === 'speaking') void audio.play().catch(() => {});
   },
 
   stop: () => {
